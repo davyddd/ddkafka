@@ -286,3 +286,26 @@ async with KafkaConsumerMaker(
     async for batch in maker.get_batches():
         await process(batch)
 ```
+
+## Testing
+
+`ddkafka.testing` stands in for aiokafka's clients in a process that must not reach a broker, such as a test
+process. `use_in_memory_kafka()` makes every producer ddkafka builds afterwards an `InMemoryKafkaProducer`, so the
+project's own producers produce as in production and every record is kept in memory by topic, and it refuses to
+build a consumer (`NoKafkaConsumer` raises `RuntimeError`). Call it before anything produces: a producer built
+earlier stays a real one.
+
+The records belong to the class, shared by the producers of every event loop. `InMemoryKafkaProducer.produced(topic,
+model)` reads a topic back as the model the events were dumped from, in order; `InMemoryKafkaProducer.clear()`
+empties every topic, between two tests.
+
+```python
+from ddkafka.testing import InMemoryKafkaProducer, use_in_memory_kafka
+
+use_in_memory_kafka()  # once, at the start of the test process
+
+await event_producer_impl.create('profile_events', ProfileCreated(profile_id=1))
+assert InMemoryKafkaProducer.produced('profile_events', ProfileCreated) == [ProfileCreated(profile_id=1)]
+
+InMemoryKafkaProducer.clear()  # after every test
+```
